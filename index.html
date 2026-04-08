@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>한글 보물 탐험대</title>
+    <!-- 외부 라이브러리 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+
+    <!-- [CSS] 스타일 섹션 -->
+    <style>
+        :root { 
+            --map-bg: #fff9eb; 
+            --road-color: #ffd56b; 
+            --primary-orange: #FF8E53; 
+        }
+
+        /* 기본 레이아웃 및 폰트 */
+        html, body { 
+            margin: 0; padding: 0; width: 100%; height: 100%; 
+            overflow: hidden; background: #FFEFBA; 
+            font-family: 'Jua', sans-serif; 
+            user-select: none; touch-action: none; 
+        }
+
+        /* 인트로 화면 */
+        #intro-screen {
+            position: fixed; inset: 0; z-index: 9000;
+            background: linear-gradient(135deg, #FFEFBA 0%, #FFFFFF 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center;
+        }
+
+        /* 지도 시스템 스타일 */
+        #map-wrap { width: 100%; height: 100%; position: relative; overflow: hidden; background: #fff9eb; }
+        #map-scroller {
+            width: 2500px; height: 1800px;
+            background: #fff9eb;
+            position: absolute;
+        }
+        .map-deco { position: absolute; font-size: 6rem; opacity: 0.5; pointer-events: none; }
+        
+        /* 마을(스테이지) 스타일 */
+        .village { position: absolute; display: flex; flex-direction: column; align-items: center; z-index: 100; transform: translate(-50%, -50%); cursor: pointer; }
+        .v-icon-wrap { 
+            background: white; width: 100px; height: 100px; border-radius: 50%; 
+            display: flex; align-items: center; justify-content: center; font-size: 4rem;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.1); border: 5px solid #fff;
+            transition: transform 0.2s;
+        }
+        .v-label { 
+            background: #4A3423; color: white; padding: 4px 15px; border-radius: 20px; 
+            font-size: 1.2rem; margin-top: 10px; box-shadow: 0 4px 0 rgba(0,0,0,0.2);
+            white-space: nowrap;
+        }
+
+        /* 퀴즈 게임 인터페이스 스타일 */
+        .game-screen { position: fixed; inset: 0; background: #fff; z-index: 7000; display: flex; flex-direction: column; }
+        .game-header { background: var(--primary-orange); padding: calc(8px + env(safe-area-inset-top)) 15px 5px; color: white; text-align: center; height: 70px; flex-shrink: 0; position: relative; }
+        .game-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 15px; overflow: hidden; background: #FFF9F0; }
+        
+        /* 퀴즈 카드 구성 */
+        .quiz-card { background: white; width: 100%; max-width: 360px; padding: 20px; border-radius: 30px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); border: 4px solid #FFE5D9; display: flex; flex-direction: column; align-items: center; }
+        .quiz-top-area { display: flex; align-items: center; justify-content: center; gap: 15px; margin-bottom: 15px; width: 100%; }
+        .q-img { font-size: 80px; line-height: 1; }
+        .speaker-btn { width: 45px; height: 45px; background: #FF6B6B; color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; cursor: pointer; border-bottom: 4px solid #EE5253; }
+        .q-sentence { font-size: 1.3rem; background: #FFF0E6; padding: 8px 18px; border-radius: 15px; color: #4A3423; margin-bottom: 15px; text-align: center; width: 100%; }
+        
+        /* 글자 슬롯 스타일 */
+        .slots { display: flex; gap: 6px; margin-bottom: 5px; }
+        .slot { width: 60px; height: 75px; border: 3px solid #FFD3B6; border-radius: 15px; display: flex; align-items: center; justify-content: center; font-size: 2.8rem; background: white; position: relative; }
+        .slot.active { border-color: var(--primary-orange); background: #FFF0E6; box-shadow: 0 0 10px rgba(255,142,83,0.3); }
+        .slot .hint { position: absolute; color: #FFE5D9; z-index: 1; }
+        .slot .char { z-index: 2; font-weight: bold; color: #4A3423; }
+
+        /* 하단 선택 버튼 스타일 */
+        .game-footer { height: 25vh; min-height: 160px; max-height: 200px; background: #FFD3B6; padding: 10px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 8px; }
+        .btn-choice { background: white; border-bottom: 4px solid #FFB085; border-radius: 15px; font-size: 2.5rem; font-weight: bold; display: flex; align-items: center; justify-content: center; color: #4A3423; }
+        .btn-choice:active { transform: translateY(3px); border-bottom-width: 1px; }
+
+        /* 공통 유틸리티 */
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <!-- [HTML] UI 구조 섹션 -->
+
+    <!-- 1. 시작 화면 -->
+    <div id="intro-screen">
+        <div class="text-[8rem] mb-4 animate-bounce">🗺️</div>
+        <h1 class="text-5xl font-bold text-[#FF8E53] mb-8 leading-tight">한글 보물<br>탐험대</h1>
+        <button onclick="startApp()" class="bg-[#FF8E53] text-white text-2xl px-12 py-5 rounded-full font-bold shadow-2xl active:scale-95">모험 시작!</button>
+    </div>
+
+    <!-- 2. 상단 네비게이션 UI -->
+    <div id="top-ui" class="hidden fixed top-0 left-0 right-0 p-4 z-[1000] flex justify-between items-center pointer-events-none" style="padding-top: calc(env(safe-area-inset-top) + 8px);">
+        <button onclick="goHome()" class="pointer-events-auto bg-white p-2 rounded-xl border-4 border-[#FF8E53] text-xl shadow-lg active:scale-90">🏠</button>
+        <button onclick="openAdmin()" class="pointer-events-auto bg-white text-[#FF8E53] border-4 border-[#FF8E53] px-4 py-1.5 rounded-xl font-bold shadow-md text-sm active:scale-90">🛠️ 관리</button>
+    </div>
+
+    <!-- 3. 메인 지도 영역 -->
+    <div id="map-wrap" class="hidden">
+        <div id="map-scroller">
+            <!-- 배경 장식 -->
+            <div class="map-deco" style="top: 200px; left: 300px;">🌳</div>
+            <div class="map-deco" style="top: 600px; left: 1500px;">🍄</div>
+            <div class="map-deco" style="top: 1200px; left: 400px;">🌺</div>
+            <div class="map-deco" style="top: 400px; left: 2100px;">☁️</div>
+            <div class="map-deco" style="top: 1400px; left: 1900px;">🦋</div>
+            <!-- 길 표시 -->
+            <svg style="position:absolute; width:100%; height:100%; pointer-events:none; z-index:10;">
+                <path id="road-path" d="M300,300 C600,200 800,600 1200,500 S1800,800 2100,600 S2300,1400 1800,1500 S800,1300 400,1500" stroke="#FFD56B" stroke-width="25" fill="none" stroke-linecap="round" opacity="0.6"/>
+            </svg>
+            <!-- 마을 레이어 -->
+            <div id="village-layer"></div>
+        </div>
+    </div>
+
+    <!-- 4. 게임 플레이 화면 -->
+    <div id="game-layer" class="hidden game-screen">
+        <div class="game-header">
+            <div onclick="closeGame()" class="absolute left-4 top-1/2 -translate-y-1/2 text-3xl cursor-pointer p-2 active:scale-90">⬅️</div>
+            <h2 id="current-v-name" class="text-lg font-bold"></h2>
+            <div id="gem-tray" class="flex gap-1 justify-center mt-1"></div>
+        </div>
+        <div class="game-body">
+            <div class="quiz-card">
+                <div class="quiz-top-area">
+                    <div id="quiz-img" class="q-img">❓</div>
+                    <div onclick="speakQuiz(true)" class="speaker-btn shadow-md">🔊</div>
+                </div>
+                <div id="quiz-sentence" class="q-sentence"></div>
+                <div id="quiz-slots" class="slots"></div>
+            </div>
+        </div>
+        <div id="quiz-btns" class="game-footer"></div>
+    </div>
+
+    <!-- 5. 각종 팝업/모달 모음 -->
+    <!-- 모험 확인 팝업 -->
+    <div id="confirm-layer" class="hidden fixed inset-0 bg-black/50 z-[8000] flex items-center justify-center p-6">
+        <div class="bg-white rounded-[40px] border-8 border-[#FFD3B6] w-full max-w-xs p-8 text-center shadow-2xl">
+            <div id="confirm-text" class="text-2xl mb-8 leading-relaxed text-[#4A3423]"></div>
+            <div class="flex flex-col gap-3">
+                <button onclick="confirmEntry()" class="bg-[#FF8E53] text-white py-4 rounded-2xl text-xl font-bold shadow-lg active:translate-y-1">좋아요!</button>
+                <button onclick="closeConfirm()" class="bg-gray-200 text-gray-500 py-3 rounded-2xl text-lg font-bold active:translate-y-1">나중에요</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 홈으로 이동 확인 팝업 -->
+    <div id="home-confirm-layer" class="hidden fixed inset-0 bg-black/50 z-[8000] flex items-center justify-center p-6">
+        <div class="bg-white rounded-[40px] border-8 border-gray-200 w-full max-w-xs p-8 text-center shadow-2xl">
+            <div class="text-2xl mb-8 leading-relaxed text-[#4A3423]">처음 화면으로<br>돌아갈까요?</div>
+            <div class="flex flex-col gap-3">
+                <button onclick="location.reload()" class="bg-gray-600 text-white py-4 rounded-2xl text-xl font-bold shadow-lg active:translate-y-1">네, 돌아가기</button>
+                <button onclick="closeHomeConfirm()" class="bg-gray-100 text-gray-400 py-3 rounded-2xl text-lg font-bold active:translate-y-1">계속 하기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 관리자 모드 모달 -->
+    <div id="admin-modal" class="hidden fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4">
+        <div class="bg-white rounded-[30px] w-full max-w-md p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-4 border-b pb-2">
+                <h2 class="text-xl font-bold text-[#FF8E53]">🛠️ 선생님 관리 모드</h2>
+                <button onclick="closeAdmin()" class="text-3xl">&times;</button>
+            </div>
+            <div class="mb-4">
+                <label class="block text-sm font-bold text-gray-500 mb-1">탐험지 선택</label>
+                <select id="target-village" class="w-full p-3 border-2 border-orange-100 font-bold rounded-xl outline-none mb-2"></select>
+                <div id="word-list" class="h-40 overflow-y-auto border rounded-xl p-3 space-y-2 bg-gray-50 text-sm"></div>
+            </div>
+            <div class="space-y-3 bg-orange-50 p-4 rounded-2xl mb-4">
+                <p class="text-xs font-bold text-orange-400">새 단어 추가</p>
+                <input id="new-w" type="text" placeholder="정답 단어 (예: 나비)" class="w-full p-3 border rounded-xl">
+                <input id="new-i" type="text" placeholder="이모지 (예: 🦋)" class="w-full p-3 border rounded-xl">
+                <input id="new-s" type="text" placeholder="문장 (빈칸 [ ] 표시)" class="w-full p-3 border rounded-xl">
+                <button onclick="addNewWord()" class="w-full bg-[#FF8E53] text-white p-4 rounded-2xl font-bold shadow-lg active:translate-y-1">이 마을에 저장</button>
+            </div>
+            <div class="border-t pt-4">
+                <p class="text-xs font-bold text-gray-400 mb-2">데이터 백업 및 복구</p>
+                <div class="flex gap-2">
+                    <button onclick="exportData()" class="flex-1 bg-gray-600 text-white p-2 rounded-xl text-sm font-bold">전체 데이터 복사</button>
+                    <button onclick="importData()" class="flex-1 bg-gray-100 text-gray-600 p-2 rounded-xl text-sm font-bold">데이터 붙여넣기</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 승리 화면 -->
+    <div id="win-layer" class="hidden fixed inset-0 z-[9999] bg-orange-100 flex flex-col items-center justify-center text-center p-6">
+        <div class="text-[10rem] mb-4">🏆</div>
+        <h1 class="text-[#FF8E53] text-4xl font-bold mb-10">보물 찾기 성공!</h1>
+        <button onclick="closeGame()" class="bg-[#FF8E53] text-white text-2xl px-12 py-5 rounded-full font-bold shadow-xl active:translate-y-1">지도로 돌아가기</button>
+    </div>
+
+
+    <!-- [JavaScript] 로직 섹션 -->
+    <script>
+        /* [JS-1] 시스템 설정 및 전역 변수 */
+        const soundPop = new Audio('https://assets.mixkit.co/active_storage/sfx/2000/2000-preview.mp3');
+        soundPop.volume = 0.2;
+        const soundWin = new Audio('https://assets.mixkit.co/active_storage/sfx/1435/1435-preview.mp3');
+        soundWin.volume = 0.2;
+
+        const STORAGE_KEY = 'HangeulTreasure_SmartTTS_V1';
+        
+        // 기본 데이터셋
+        const baseData = {
+            v0: { n:"[5세] 해적 섬", g:"🍎", i:"🏝️", d:[{w:"우유",i:"🥛"},{w:"나비",i:"🦋"}] },
+            v1: { n:"[5세] 과일 마을", g:"🍊", i:"🍓", d:[{w:"사과",i:"🍎"},{w:"수박",i:"🍉"}] },
+            v2: { n:"[6세] 동물 농장", g:"🦁", i:"🐮", d:[{w:"돼지",i:"🐷"},{w:"토끼",i:"🐰"}] },
+            v3: { n:"[6세] 바다 속으로", g:"🐳", i:"⛵", d:[{w:"문어",i:"🐙"},{w:"고래",i:"🐳"}] },
+            v4: { n:"[7세] 지혜의 성", g:"🏰", i:"🏰", d:[{w:"뿌듯하다",i:"😊",s:"마음이 참 [ ]."},{w:"읽다",i:"📖",s:"책을 [ ]."}] },
+            v5: { n:"[7세] 얼음 궁전", g:"💎", i:"❄️", d:[{w:"많다",i:"🔢",s:"사탕이 [ ]."}] }
+        };
+
+        let appData;
+        let game = { vId: '', qIdx: 0, cIdx: 0, questions: [], lock: false };
+        let pendingVillage = '';
+
+        const vPositions = [
+            {id:'v0', x:300, y:300}, {id:'v1', x:1200, y:500}, {id:'v2', x:2100, y:600}, 
+            {id:'v3', x:1800, y:1500}, {id:'v4', x:850, y:1300}, {id:'v5', x:400, y:1500}
+        ];
+
+        /* [JS-2] 데이터 로드 및 초기화 */
+        function loadAppData() {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                try { appData = JSON.parse(saved); } catch(e) { appData = JSON.parse(JSON.stringify(baseData)); }
+            } else { appData = JSON.parse(JSON.stringify(baseData)); }
+        }
+
+        function startApp() {
+            loadAppData();
+            document.getElementById('intro-screen').classList.add('hidden');
+            document.getElementById('map-wrap').classList.remove('hidden');
+            document.getElementById('top-ui').classList.remove('hidden');
+            initMap(); 
+            renderMap();
+        }
+
+        /* [JS-3] 지도 상호작용 (스크롤 및 렌더링) */
+        function initMap() {
+            const scroller = document.getElementById('map-scroller');
+            const wrap = document.getElementById('map-wrap');
+            let isDown = false, startX, startY, scrollX, scrollY;
+            const getPos = (e) => e.touches ? e.touches[0] : e;
+            
+            scroller.onmousedown = scroller.ontouchstart = (e) => {
+                isDown = true; 
+                const pos = getPos(e); 
+                startX = pos.pageX; startY = pos.pageY;
+                scrollX = scroller.offsetLeft; scrollY = scroller.offsetTop;
+            };
+            window.onmousemove = window.ontouchmove = (e) => {
+                if (!isDown) return;
+                const pos = getPos(e); 
+                const dx = pos.pageX - startX; 
+                const dy = pos.pageY - startY;
+                scroller.style.left = Math.min(0, Math.max(scrollX + dx, wrap.clientWidth - 2500)) + 'px';
+                scroller.style.top = Math.min(0, Math.max(scrollY + dy, wrap.clientHeight - 1800)) + 'px';
+            };
+            window.onmouseup = window.ontouchend = () => { isDown = false; };
+            scroller.style.left = '0px'; scroller.style.top = '0px';
+        }
+
+        function renderMap() {
+            const layer = document.getElementById('village-layer');
+            layer.innerHTML = '';
+            vPositions.forEach(p => {
+                const v = appData[p.id];
+                const div = document.createElement('div');
+                div.className = 'village';
+                div.style.left = p.x + 'px'; div.style.top = p.y + 'px';
+                div.innerHTML = `<div class="v-icon-wrap">${v.i}</div><div class="v-label">${v.n}</div>`;
+                div.onclick = () => { if(pendingVillage === '') showConfirm(p.id); };
+                layer.appendChild(div);
+            });
+        }
+
+        /* [JS-4] 게임 실행 및 퀴즈 로직 */
+        function showConfirm(id) {
+            pendingVillage = id;
+            document.getElementById('confirm-text').innerHTML = `<b>${appData[id].n}</b><br>탐험을 떠날까요?`;
+            document.getElementById('confirm-layer').classList.remove('hidden');
+        }
+
+        function closeConfirm() { document.getElementById('confirm-layer').classList.add('hidden'); pendingVillage = ''; }
+
+        function confirmEntry() { const id = pendingVillage; closeConfirm(); startGame(id); }
+
+        function startGame(id) {
+            game.vId = id; game.qIdx = 0;
+            let pool = [...appData[id].d];
+            if (pool.length === 0) return;
+            let finalQ = [];
+            while(finalQ.length < 10) finalQ = [...finalQ, ...[...pool].sort(() => Math.random() - 0.5)];
+            game.questions = finalQ.slice(0, 10);
+            document.getElementById('game-layer').classList.remove('hidden');
+            loadQuiz();
+        }
+
+        function loadQuiz() {
+            game.cIdx = 0; game.lock = false;
+            const q = game.questions[game.qIdx];
+            const v = appData[game.vId];
+            
+            document.getElementById('current-v-name').innerText = v.n;
+            document.getElementById('gem-tray').innerHTML = Array(10).fill(0).map((_, i) => `<span class="text-2xl ${i < game.qIdx ? '' : 'opacity-20 grayscale'}">${v.g}</span>`).join('');
+            document.getElementById('quiz-img').innerText = q.i;
+            
+            const displaySentence = q.s ? q.s.replace("[ ]", "ㅁ".repeat(q.w.length)) : q.w;
+            document.getElementById('quiz-sentence').innerText = displaySentence;
+            
+            const slots = document.getElementById('quiz-slots');
+            slots.innerHTML = q.w.split('').map(char => `<div class="slot">${v.n.includes("5세") ? `<span class="hint">${char}</span>` : ''}<span class="char"></span></div>`).join('');
+            
+            updateSlots(); 
+            renderButtons(); 
+            speakQuiz(true); 
+        }
+
+        function updateSlots() {
+            const q = game.questions[game.qIdx];
+            const doms = document.querySelectorAll('.slot');
+            doms.forEach((d, i) => {
+                d.classList.toggle('active', i === game.cIdx);
+                const charS = d.querySelector('.char');
+                if (i < game.cIdx) charS.innerText = q.w[i];
+                else charS.innerText = '';
+            });
+        }
+
+        function renderButtons() {
+            const q = game.questions[game.qIdx];
+            const target = q.w[game.cIdx];
+            const footer = document.getElementById('quiz-btns');
+            footer.innerHTML = '';
+            let choices = [target];
+            const bank = "가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허";
+            while(choices.length < 6) {
+                let r = bank[Math.floor(Math.random()*bank.length)];
+                if(!choices.includes(r)) choices.push(r);
+            }
+            choices.sort(() => Math.random() - 0.5).forEach(char => {
+                const btn = document.createElement('button');
+                btn.className = 'btn-choice'; btn.innerText = char;
+                btn.onclick = () => {
+                    if(game.lock) return;
+                    speakLetter(char); 
+                    if(char === target) {
+                        soundPop.currentTime = 0; soundPop.play();
+                        game.cIdx++; updateSlots();
+                        if(game.cIdx >= q.w.length) {
+                            game.lock = true;
+                            // 성공 시 단어만 말해주기
+                            setTimeout(() => { speakSuccess(q.w); }, 400);
+                            confetti({ particleCount: 40, spread: 60, origin: { y: 0.7 } });
+                            setTimeout(() => {
+                                game.qIdx++;
+                                if(game.qIdx < 10) loadQuiz();
+                                else { soundWin.play(); document.getElementById('win-layer').classList.remove('hidden'); }
+                            }, 2000);
+                        } else { renderButtons(); }
+                    }
+                };
+                footer.appendChild(btn);
+            });
+        }
+
+        /* [JS-5] 음성 합성(TTS) 관련 로직 */
+        function speakLetter(text) {
+            window.speechSynthesis.cancel(); 
+            setTimeout(() => {
+                const msg = new SpeechSynthesisUtterance(text + ".");
+                msg.lang = 'ko-KR'; msg.rate = 0.75; msg.pitch = 1.2; 
+                window.speechSynthesis.speak(msg);
+            }, 60); 
+        }
+
+        function speakSuccess(word) {
+            window.speechSynthesis.cancel();
+            setTimeout(() => {
+                const msg = new SpeechSynthesisUtterance(word);
+                msg.lang = 'ko-KR'; msg.rate = 0.8; 
+                window.speechSynthesis.speak(msg);
+            }, 100);
+        }
+
+        function speakQuiz(forceCancel) {
+            if(forceCancel) { window.speechSynthesis.cancel(); }
+            const q = game.questions[game.qIdx];
+            let speechText = q.w;
+            if(q.s && q.s.includes("[ ]")) speechText = q.s.replace("[ ]", q.w);
+            else if(q.s) speechText = q.s + " " + q.w;
+            
+            setTimeout(() => {
+                const msg = new SpeechSynthesisUtterance(speechText);
+                msg.lang = 'ko-KR'; msg.rate = 0.8;
+                window.speechSynthesis.speak(msg);
+            }, 120);
+        }
+
+        /* [JS-6] 관리자 및 기타 UI 제어 */
+        function goHome() { document.getElementById('home-confirm-layer').classList.remove('hidden'); }
+        function closeHomeConfirm() { document.getElementById('home-confirm-layer').classList.add('hidden'); }
+        function closeGame() { document.getElementById('game-layer').classList.add('hidden'); document.getElementById('win-layer').classList.add('hidden'); window.speechSynthesis.cancel(); }
+        
+        function openAdmin() {
+            const select = document.getElementById('target-village');
+            select.innerHTML = Object.keys(appData).map(id => `<option value="${id}">${appData[id].n}</option>`).join('');
+            document.getElementById('admin-modal').classList.remove('hidden');
+            renderAdminList();
+        }
+        function closeAdmin() { document.getElementById('admin-modal').classList.add('hidden'); }
+        function renderAdminList() {
+            const id = document.getElementById('target-village').value;
+            document.getElementById('word-list').innerHTML = appData[id].d.map((item, idx) => `
+                <div class="flex flex-col bg-white p-2 rounded border mb-2 text-xs">
+                    <div class="flex justify-between font-bold mb-1">
+                        <span>${item.i} ${item.w}</span>
+                        <button onclick="removeWord('${id}', ${idx})" class="text-red-500">삭제</button>
+                    </div>
+                    <div class="text-gray-400 italic">${item.s || '문장 없음'}</div>
+                </div>
+            `).join('');
+        }
+        document.getElementById('target-village').onchange = renderAdminList;
+        
+        function addNewWord() {
+            const id = document.getElementById('target-village').value;
+            const w = document.getElementById('new-w').value.trim();
+            const i = document.getElementById('new-i').value.trim() || '💎';
+            const s = document.getElementById('new-s').value.trim();
+            if(w) { 
+                const newEntry = { w, i };
+                if(s) newEntry.s = s;
+                appData[id].d.push(newEntry); saveData(); renderAdminList(); 
+                document.getElementById('new-w').value=''; document.getElementById('new-i').value=''; document.getElementById('new-s').value='';
+            }
+        }
+        function removeWord(vId, idx) { appData[vId].d.splice(idx, 1); saveData(); renderAdminList(); }
+        function saveData() { localStorage.setItem(STORAGE_KEY, JSON.stringify(appData)); renderMap(); }
+
+        function exportData() {
+            const dataStr = JSON.stringify(appData);
+            const el = document.createElement('textarea');
+            el.value = dataStr; document.body.appendChild(el); el.select();
+            document.execCommand('copy'); document.body.removeChild(el);
+            alert('데이터가 복사되었습니다!');
+        }
+
+        function importData() {
+            const input = prompt('복사해두었던 데이터를 여기에 붙여넣으세요.');
+            if (input) {
+                try {
+                    const parsed = JSON.parse(input);
+                    if (parsed.v0) { appData = parsed; saveData(); alert('복구 성공!'); location.reload(); }
+                } catch(e) { alert('복구 실패!'); }
+            }
+        }
+    </script>
+</body>
+</html>
